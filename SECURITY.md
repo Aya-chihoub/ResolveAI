@@ -1,6 +1,8 @@
 # Security and operating limits
 
-ResolveAI is intended for one trusted operator on loopback with synthetic incidents. Do not expose it directly on a public interface.
+The default configuration is for one trusted operator on loopback. Keep that configuration private.
+
+The hosted demo runs with `PUBLIC_DEMO=1` over HTTPS in a dedicated ephemeral instance. It accepts only built-in sample reports, disables provider calls and separates visitors using a random Secure, HttpOnly, SameSite=Strict session cookie issued by GET /api/lab. It limits concurrent investigations to one per session and eight overall, and prunes old reports as the table reaches 500 rows. Use a separate database for this mode, leave CHECKOUT_URL and credentials unset and run one worker. This anonymous sandbox is for synthetic examples only. Session isolation does not establish user identity or provide abuse protection against distributed traffic.
 
 ## Trust boundaries
 

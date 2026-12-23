@@ -55,3 +55,34 @@ def test_blind(client):
         == 409
     )
     assert client.get(url).json()["status"] == "Escalated"
+
+
+def test_public_demo(client, monkeypatch):
+    monkeypatch.setattr(api, "PUBLIC", True)
+    monkeypatch.setenv("RESOLVE_MODEL", "unused")
+    monkeypatch.setenv("RESOLVE_API_KEY", "unused")
+    a = TestClient(api.app, base_url="https://testserver")
+    b = TestClient(api.app, base_url="https://testserver")
+    assert a.get("/healthz").json() == {"ok": True}
+    assert a.post(P, headers=H, json={"case": "LAB-103"}).status_code == 403
+    for visitor in (a, b):
+        lab = visitor.get("/api/lab")
+        assert lab.json()["public"] and lab.json()["model"] is None
+        assert "HttpOnly" in lab.headers["set-cookie"]
+    assert (
+        a.post(P, headers=H, json={"case": "LAB-103", "report": "private"}).status_code
+        == 422
+    )
+    url = P + "/" + a.post(P, headers=H, json={"case": "LAB-103"}).json()["id"]
+    assert b.get(P).json() == [] and b.get(url).status_code == 404
+    assert (
+        b.post(url + "/decision", headers=H, json={"decision": "approve"}).status_code
+        == 404
+    )
+    assert (
+        a.post(url + "/decision", headers=H, json={"decision": "approve"}).json()[
+            "status"
+        ]
+        == "Resolved"
+    )
+    assert a.get(url).json()["cost"] == 0

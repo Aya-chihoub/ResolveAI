@@ -7,7 +7,15 @@ from contextlib import asynccontextmanager, closing
 from pathlib import Path
 from typing import Literal
 
-from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException
+from fastapi import (
+    BackgroundTasks,
+    Depends,
+    FastAPI,
+    Header,
+    HTTPException,
+    Request,
+)
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -16,6 +24,7 @@ from .lab import CASES, title
 
 ROOT = Path(__file__).resolve().parent
 DB = os.getenv("RESOLVE_DB", "resolve.sqlite")
+PUBLIC = os.getenv("PUBLIC_DEMO") == "1"
 
 
 def query(sql, *args):
@@ -29,6 +38,8 @@ async def lifespan(app):
     query(
         "CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, lab TEXT, status TEXT, body TEXT)"
     )
+    if "owner" not in {row[1] for row in query("PRAGMA table_info(runs)")}:
+        query("ALTER TABLE runs ADD COLUMN owner TEXT NOT NULL DEFAULT ''")
     for _id, body in query(
         "SELECT id,body FROM runs WHERE status in ('Investigating','Verifying')"
     ):
@@ -40,6 +51,41 @@ async def lifespan(app):
 
 
 app = FastAPI(title="ResolveAI", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def session(request: Request, call_next):
+    request.state.owner = ""
+    if not PUBLIC:
+        return await call_next(request)
+    if request.method == "POST":
+        length = request.headers.get("content-length", "")
+        if not length.isdecimal() or len(length) > 5 or int(length) > 4096:
+            return JSONResponse({"detail": "Invalid request size"}, 413)
+    cookie = request.cookies.get("__Host-resolve")
+    request.state.owner = cookie or secrets.token_urlsafe(32)
+    response = await call_next(request)
+    if not cookie and request.url.path == "/api/lab":
+        response.set_cookie(
+            "__Host-resolve",
+            request.state.owner,
+            secure=True,
+            httponly=True,
+            samesite="strict",
+        )
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
+    )
+    return response
+
+
+@app.get("/healthz")
+def health():
+    query("SELECT id FROM runs LIMIT 1")
+    return {"ok": True}
 
 
 class Input(BaseModel):
@@ -67,8 +113,8 @@ def save(r):
     )
 
 
-def load(id):
-    rows = query("SELECT lab,body FROM runs WHERE id=?", id)
+def load(id, owner):
+    rows = query("SELECT lab,body FROM runs WHERE id=? AND owner=?", id, owner)
     if not rows:
         raise HTTPException(404)
     return rows[0][0], json.loads(rows[0][1])
@@ -85,7 +131,8 @@ def worker(r, case):
             r,
             case,
             publish,
-            bool(os.getenv("RESOLVE_API_KEY") and os.getenv("RESOLVE_MODEL")),
+            not PUBLIC
+            and bool(os.getenv("RESOLVE_API_KEY") and os.getenv("RESOLVE_MODEL")),
         )
     except Exception as exc:
         r["status"] = "Interrupted"
@@ -98,48 +145,69 @@ def lab():
     path = ROOT.parent / "docs" / "results.json"
     return dict(
         cases=[dict(id=k, title=title(k), variant=v) for k, (_, v) in CASES.items()],
-        model=os.getenv("RESOLVE_MODEL") if os.getenv("RESOLVE_API_KEY") else None,
-        mode="HTTP" if os.getenv("CHECKOUT_URL") else "Local",
+        model=os.getenv("RESOLVE_MODEL")
+        if not PUBLIC and os.getenv("RESOLVE_API_KEY")
+        else None,
+        public=PUBLIC,
+        mode="Demo" if PUBLIC else "HTTP" if os.getenv("CHECKOUT_URL") else "Local",
         benchmark=json.loads(path.read_text())["summary"] if path.exists() else {},
     )
 
 
 @app.get("/api/incidents")
-def listing():
+def listing(request: Request):
     return [
         {k: r[k] for k in ("id", "report", "severity", "status", "created")}
-        for (body,) in query("SELECT body FROM runs ORDER BY rowid DESC LIMIT 100")
+        for (body,) in query(
+            "SELECT body FROM runs WHERE owner=? ORDER BY rowid DESC LIMIT 100",
+            request.state.owner,
+        )
         for r in [json.loads(body)]
     ]
 
 
 @app.get("/api/incidents/{id}")
-def report(id: str):
-    return load(id)[1]
+def report(id: str, request: Request):
+    return load(id, request.state.owner)[1]
 
 
 @app.post("/api/incidents", status_code=202, dependencies=[Depends(guard)])
-def start(data: Input, tasks: BackgroundTasks):
+def start(data: Input, tasks: BackgroundTasks, request: Request):
     if data.case not in CASES:
         raise HTTPException(422, "Unknown case")
+    if PUBLIC:
+        if not request.cookies.get("__Host-resolve"):
+            raise HTTPException(403, "Open the demo first")
+        if data.report and data.report != title(data.case):
+            raise HTTPException(422, "Only sample reports are supported")
+        query(
+            "DELETE FROM runs WHERE rowid IN (SELECT rowid FROM runs ORDER BY rowid DESC LIMIT -1 OFFSET 499) AND status NOT IN ('Investigating','Verifying')"
+        )
     r = initial(
-        "INC-" + secrets.token_hex(4).upper(), data.report.strip() or title(data.case)
+        "INC-" + secrets.token_hex(6).upper(), data.report.strip() or title(data.case)
     )
     r.update(created=now(), case=data.case)
-    query(
-        "INSERT INTO runs VALUES (?,?,?,?)",
+    inserted = query(
+        """INSERT INTO runs (id,lab,status,body,owner) SELECT ?,?,?,?,?
+        WHERE ?=0 OR ((SELECT COUNT(*) FROM runs WHERE status='Investigating')<8
+        AND NOT EXISTS(SELECT 1 FROM runs WHERE owner=? AND status='Investigating'))""",
         r["id"],
         data.case,
         r["status"],
         json.dumps(r),
+        request.state.owner,
+        int(PUBLIC),
+        request.state.owner,
     )
+    if not inserted:
+        raise HTTPException(429, "Lab busy, try again shortly")
     tasks.add_task(worker, r, data.case)
     return {"id": r["id"]}
 
 
 @app.post("/api/incidents/{id}/decision", dependencies=[Depends(guard)])
-def decision(id: str, data: Decision):
-    case, r = load(id)
+def decision(id: str, data: Decision, request: Request):
+    case, r = load(id, request.state.owner)
     if r["status"] != "Awaiting approval":
         raise HTTPException(409)
     busy = dict(r, status="Verifying")

@@ -27,6 +27,7 @@ async function api(url, body) {
         }
       : {},
   );
+  if (res.status === 429) throw Error("The lab is busy. Try again in a few seconds.");
   if (!res.ok)
     throw Error(
       "Request failed (" +
@@ -192,6 +193,10 @@ async function init() {
   $("privacy").textContent = lab.model
     ? "Report and lab evidence will be sent to the configured model. Use synthetic data only."
     : "Offline simulation. Use synthetic data only.";
+  if (lab.public) {
+    $("report").readOnly = true;
+    $("privacy").textContent = "Interactive demo · Sample reports only. Your temporary queue is private to this browser. No API key required.";
+  }
   $("case").innerHTML = lab.cases
     .map(
       (c) =>
