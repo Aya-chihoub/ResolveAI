@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ResolveAI · Incident console</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header>
+      <b class="brand"
+        ><svg width="32" height="32" viewBox="0 0 32 32">
+          <rect width="32" height="32" rx="9" fill="#63efc4" />
+          <path
+            d="M4 17h6l4-9 5 16 3-7h6"
+            fill="none"
+            stroke="#122337"
+            stroke-width="2.6"
+            stroke-linejoin="round"
+          /></svg
+        >ResolveAI</b
+      >
+      <nav>
+        <button class="on" id="home">Incidents</button
+        ><button id="bench">Evaluation</button>
+      </nav>
+      <span id="mode"></span>
+    </header>
+    <main>
+      <div class="row heading">
+        <div>
+          <small>OPERATIONS &nbsp; / &nbsp; SIMULATION LAB</small>
+          <h1>Incident console</h1>
+        </div>
+        <button class="primary" id="new">＋ &nbsp; Trigger incident</button>
+      </div>
+      <div id="error" role="alert"></div>
+      <div class="layout">
+        <aside class="card">
+          <div class="row pad">
+            <h3>Incident queue</h3>
+            <span id="count"></span>
+          </div>
+          <div id="queue"></div>
+        </aside>
+        <section id="detail"></section>
+      </div>
+    </main>
+    <dialog id="dialog">
+      <form id="form">
+        <div class="row">
+          <h2>Trigger incident</h2>
+          <button type="button" id="close">✕</button>
+        </div>
+        <label>Failure scenario<select id="case"></select></label>
+        <label
+          >Incident report<textarea
+            id="report"
+            maxlength="800"
+            rows="4"
+          ></textarea>
+        </label>
+        <p id="privacy"></p>
+        <button class="primary">Start investigation →</button>
+      </form>
+    </dialog>
+    <dialog id="evaluation">
+      <div class="row">
+        <h2>Offline evaluation</h2>
+        <button id="dismiss">✕</button>
+      </div>
+      <div id="results"></div>
+    </dialog>
+    <script src="/app.js"></script>
+  </body>
+</html>

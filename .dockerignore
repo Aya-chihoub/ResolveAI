@@ -1,0 +1,12 @@
+**
+!Dockerfile
+!requirements.txt
+!resolveai/
+!resolveai/*.py
+!resolveai/static/
+!resolveai/static/*
+!docs/
+!docs/results.json
+**/__pycache__/
+**/*.sqlite*
+**/.env*

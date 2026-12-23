@@ -1,0 +1,47 @@
+x-runtime: &runtime
+  build: .
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: [/tmp]
+  networks: [lab]
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/openapi.json',timeout=3)"]
+    interval: 5s
+    timeout: 4s
+    retries: 12
+x-worker: &worker
+  <<: *runtime
+  command: ["uvicorn","resolveai.lab:service","--host","0.0.0.0","--port","8000"]
+services:
+  database:
+    <<: *worker
+    environment: {ROLE: database}
+  inventory:
+    <<: *worker
+    environment: {ROLE: inventory}
+  checkout:
+    <<: *worker
+    environment:
+      ROLE: checkout
+      DATABASE_URL: http://database:8000
+      INVENTORY_URL: http://inventory:8000
+    depends_on:
+      database: {condition: service_healthy}
+      inventory: {condition: service_healthy}
+  console:
+    <<: *runtime
+    networks: [lab, frontend]
+    ports: ["127.0.0.1:18941:8000"]
+    volumes: ["reports:/data"]
+    environment:
+      CHECKOUT_URL: http://checkout:8000
+      RESOLVE_DB: /data/incidents.sqlite
+      TRACE_DELAY: "0.12"
+    depends_on:
+      checkout: {condition: service_healthy}
+networks:
+  lab: {internal: true}
+  frontend: {}
+volumes:
+  reports: {}

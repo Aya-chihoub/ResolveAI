@@ -1,0 +1,13 @@
+.venv/
+.env*
+!.env.example
+*.sqlite*
+*.log
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.pyc
+frames/
+live-results.json
+
+ResolveAI.zip
