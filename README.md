@@ -1,5 +1,11 @@
 # ResolveAI — Autonomous IT Incident Resolution Agent
 
+**[Try the live demo →](https://resolveai-aya.onrender.com/)** · No sign-in, API key or installation required.
+
+Choose **Try a misleading alert** and **Start investigation**. Watch the agent rule out a timeout, then select **Approve & verify** to test the database fix in an isolated simulation.
+
+The hosted demo uses sample reports and offline reasoning. Your browser gets a temporary incident queue. After 15 minutes of inactivity, [Render’s free service](https://render.com/docs/free#spinning-down-on-idle) can take about a minute to wake up. Saved incidents disappear when the service sleeps or restarts.
+
 ResolveAI investigates a failing checkout request across three simulated services. It ranks hypotheses, tests them against telemetry, and asks an operator to approve a specific change. A successful replay must show all three services healthy.
 
 **Python 3.12 · LangGraph · FastAPI · SQLite · Docker Compose · Pytest · GitHub Actions**
